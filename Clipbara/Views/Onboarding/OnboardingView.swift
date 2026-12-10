@@ -405,37 +405,11 @@ struct OnboardingView: View {
                                 .fill(accent.opacity(colorScheme == .dark ? 0.18 : 0.09))
                         )
                 }
-                #if APPSTORE
-                hintRow(symbol: "icloud") {
-                    Text("Using Clipbara on iPhone too?\nSync your history and pinboards through iCloud.")
-                } action: {
-                    Toggle("iCloud Sync", isOn: syncBinding)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .disabled(ClipSync.shared.phase == .starting)
-                }
-                #endif
             }
             .padding(.top, 24)
         }
         .padding(.horizontal, 44)
     }
-
-    #if APPSTORE
-    private var syncBinding: Binding<Bool> {
-        Binding(
-            get: { ClipSync.shared.isEnabled || ClipSync.shared.phase == .starting },
-            set: { on in
-                if on {
-                    Task { await ClipSync.shared.enable() }
-                } else {
-                    ClipSync.shared.disable()
-                }
-            }
-        )
-    }
-    #endif
 
     private var currentPanelShortcutText: String {
         KeyboardShortcuts.getShortcut(for: .toggleHistoryPanel)?.description ?? "⌘⇧V"

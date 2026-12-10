@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: com.minsang
   deploymentTarget:
     macOS: "14.0"
-    iOS: "26.0"
   xcodeVersion: "16.0"
   createIntermediateGroups: true
   developmentLanguage: en
@@ -109,102 +108,6 @@ targets:
         "-ClipbaraDebugOriginalAppVersion 1.4": false
         "-ClipbaraDebugTrialShiftDays 8": false
 
-  # iOS companion app (local-first, optional iCloud sync)
-  ClipbaraiOS:
-    type: application
-    platform: iOS
-    sources:
-      - path: ClipbaraiOS
-      - path: ClipbaraKit
-      - path: Shared
-      - path: SyncKit
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.minsang.Clipbara
-        CLIPBARA_CLOUDKIT_CONTAINER: iCloud.com.minsang.Clipbara
-        CLIPBARA_APS_ENVIRONMENT: development
-        PRODUCT_NAME: Clipbara
-        # The iPhone app is App Store only: the trial and unlock (Shared/Store) apply.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "APPSTORE $(inherited)"
-        INFOPLIST_FILE: ClipbaraiOS/Info.plist
-        GENERATE_INFOPLIST_FILE: false
-        CODE_SIGN_ENTITLEMENTS: ClipbaraiOS/ClipbaraiOS.entitlements
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 5DH57J8HLC
-        TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_STRICT_CONCURRENCY: complete
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        MARKETING_VERSION: "1.5.1"
-        CURRENT_PROJECT_VERSION: "39"
-      configs:
-        Release:
-          CLIPBARA_APS_ENVIRONMENT: production
-    dependencies:
-      - target: ClipbaraKeyboard
-      - target: ClipbaraShare
-
-  ClipbaraKeyboard:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: ClipbaraKeyboard
-      - path: ClipbaraKit
-      - path: Shared
-      - path: SyncKit/SyncRecords.swift
-      - path: SyncKit/SyncImages.swift
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.minsang.Clipbara.keyboard
-        CLIPBARA_CLOUDKIT_CONTAINER: iCloud.com.minsang.Clipbara
-        PRODUCT_NAME: ClipbaraKeyboard
-        INFOPLIST_FILE: ClipbaraKeyboard/Info.plist
-        GENERATE_INFOPLIST_FILE: false
-        CODE_SIGN_ENTITLEMENTS: ClipbaraKeyboard/ClipbaraKeyboard.entitlements
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 5DH57J8HLC
-        TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_STRICT_CONCURRENCY: complete
-        MARKETING_VERSION: "1.5.1"
-        CURRENT_PROJECT_VERSION: "39"
-
-  ClipbaraShare:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: ClipbaraShare
-      - path: ClipbaraKit
-      - path: Shared
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.minsang.Clipbara.share
-        PRODUCT_NAME: ClipbaraShare
-        INFOPLIST_FILE: ClipbaraShare/Info.plist
-        GENERATE_INFOPLIST_FILE: false
-        CODE_SIGN_ENTITLEMENTS: ClipbaraShare/ClipbaraShare.entitlements
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 5DH57J8HLC
-        TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_STRICT_CONCURRENCY: complete
-        MARKETING_VERSION: "1.5.1"
-        CURRENT_PROJECT_VERSION: "39"
-
-  ClipbaraiOSUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: ClipbaraiOSUITests
-    dependencies:
-      - target: ClipbaraiOS
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.minsang.ClipbaraiOSUITests
-        SWIFT_VERSION: "5.0"
-        GENERATE_INFOPLIST_FILE: true
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 5DH57J8HLC
-        TEST_TARGET_NAME: ClipbaraiOS
-
   # Unhosted unit tests: no app launch, clipboard monitor, or user store access.
   ClipbaraTests:
     type: bundle.unit-test
@@ -214,7 +117,6 @@ targets:
       - path: Clipbara/Utilities/PanelTabShortcut.swift
       - path: Clipbara/Utilities/WheelScrollTranslation.swift
       - path: Clipbara/Utilities/ReviewPromptPolicy.swift
-      - path: Clipbara/Utilities/IPhoneAppNotice.swift
       - path: Shared/Store/AccessPolicy.swift
       - path: Clipbara/Panel/PanelContentContainer.swift
       - path: Clipbara/Utilities/PanelLayoutSettings.swift
