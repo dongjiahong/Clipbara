@@ -11,7 +11,9 @@ final class ClipbaraPanel: NSPanel {
             defer: true
         )
 
-        level = .floating
+        // Sit above floating utilities and IME candidate windows, while staying
+        // below NSMenu (.popUpMenu) so status-bar and context menus remain on top.
+        level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
         backgroundColor = .clear

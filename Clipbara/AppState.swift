@@ -110,6 +110,23 @@ final class AppState {
         panelController.toggle(modelContainer: container, appState: self)
     }
 
+    /// Explicit open from the menu bar dropdown: always shows the panel
+    /// (self-healing if stuck) on the next main run-loop turn after NSMenu
+    /// finishes closing and restoring focus.
+    func showPanelFromMenu() {
+        guard modelContainer != nil else { return }
+        #if APPSTORE
+        if !Entitlements.shared.checkHistoryAccess() {
+            PaywallWindowController.shared.show()
+            return
+        }
+        #endif
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let container = self.modelContainer else { return }
+            self.panelController.presentFromMenuBar(modelContainer: container, appState: self)
+        }
+    }
+
     func toggleClipQueue() {
         #if APPSTORE
         if !clipQueue.isActive, !Entitlements.shared.checkHistoryAccess() {

@@ -11,8 +11,15 @@ struct MenuBarContentView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(AppState.self) private var appState
     @EnvironmentObject private var updaterViewModel: CheckForUpdatesViewModel
-    @Query(sort: \ClipboardItem.copiedAt, order: .reverse)
-    private var recentItems: [ClipboardItem]
+    @Query private var recentItems: [ClipboardItem]
+
+    init() {
+        var descriptor = FetchDescriptor<ClipboardItem>(
+            sortBy: [SortDescriptor(\.copiedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 5
+        _recentItems = Query(descriptor)
+    }
 
     private var topItems: [ClipboardItem] {
         Array(recentItems.prefix(5))
@@ -32,7 +39,7 @@ struct MenuBarContentView: View {
         Divider()
 
         Button("Open History") {
-            appState.togglePanel()
+            appState.showPanelFromMenu()
         }
         .globalKeyboardShortcut(.toggleHistoryPanel)
 

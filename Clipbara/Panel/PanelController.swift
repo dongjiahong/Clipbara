@@ -22,6 +22,8 @@ final class PanelController {
     /// and did nothing; it now reopens the panel once the slide ends.
     private(set) var isHiding = false
     private var hideWatchdogTask: Task<Void, Never>?
+    private var slideInTask: Task<Void, Never>?
+    private var slideInWatchdogTask: Task<Void, Never>?
     private var idleCacheEvictionTask: Task<Void, Never>?
     private var reopenAfterHiding: (@MainActor () -> Void)?
     private var hideCompletions: [@MainActor @Sendable () -> Void] = []
@@ -83,6 +85,15 @@ final class PanelController {
         return Self.screen(containing: NSEvent.mouseLocation, in: screens) ?? NSScreen.main ?? screens.first
     }
 
+    /// Explicit open triggered from the menu bar dropdown: always shows the
+    /// panel, self-healing any stuck/off-screen/hiding state first.
+    func presentFromMenuBar(modelContainer: ModelContainer, appState: AppState) {
+        if isHiding || isVisible {
+            forceResetHiddenState()
+        }
+        showPanel(modelContainer: modelContainer, appState: appState)
+    }
+
     func toggle(modelContainer: ModelContainer, appState: AppState) {
         if isHiding {
             // Pressed again while the panel slides away: open it once the slide
@@ -95,9 +106,19 @@ final class PanelController {
                 reopenAfterHiding = nil
             }
         } else if isVisible {
-            // Self-heal if macOS ordered the panel out behind our back
-            // (e.g. display disconnect, sleep, or Space switch).
-            if panel?.isVisible == false {
+            // Self-heal if macOS ordered the panel out, moved it off the active
+            // Space, or left contentHost clipped off-screen (ghost key window).
+            let panelActuallyVisible: Bool = {
+                guard let panel, panel.isVisible, panel.alphaValue > 0.01, panel.isOnActiveSpace else {
+                    return false
+                }
+                if let hostY = contentHost?.frame.origin.y,
+                   abs(hostY) >= panel.frame.height * 0.9 {
+                    return false
+                }
+                return true
+            }()
+            if !panelActuallyVisible {
                 forceResetHiddenState()
                 showPanel(modelContainer: modelContainer, appState: appState)
             } else {
@@ -108,16 +129,40 @@ final class PanelController {
         }
     }
 
+    /// Cleanly terminates any active IME / Chinese input-method composition
+    /// session before hiding so macOS TSM never stays stuck on a hidden panel.
+    private func endTextInputSession(in window: NSWindow?) {
+        guard let window else { return }
+        if let textView = window.firstResponder as? NSTextView {
+            textView.inputContext?.discardMarkedText()
+            textView.inputContext?.deactivate()
+        } else if let textField = window.firstResponder as? NSTextField,
+                  let editor = textField.currentEditor() as? NSTextView {
+            editor.inputContext?.discardMarkedText()
+            editor.inputContext?.deactivate()
+        }
+        window.makeFirstResponder(nil)
+    }
+
     private func forceResetHiddenState() {
         hideWatchdogTask?.cancel()
         hideWatchdogTask = nil
+        slideInTask?.cancel()
+        slideInTask = nil
+        slideInWatchdogTask?.cancel()
+        slideInWatchdogTask = nil
+        reopenAfterHiding = nil
+        hideCompletions.removeAll()
         removeClickMonitor()
         removeMouseMonitor()
         removeScrollMonitor()
         removeKeyMonitor()
-        hideQuickLook()
+        hideQuickLook(restorePanelFocus: false)
+        endTextInputSession(in: panel)
+        panel?.resignKey()
         panel?.orderOut(nil)
-        contentHost?.frame.origin.y = 0
+        panel?.hasShadow = true
+        contentHost?.frame.origin = .zero
         presentedScreen = nil
         isVisible = false
         isHiding = false
@@ -217,8 +262,25 @@ final class PanelController {
     }
 
     private func slideContentIn() {
-        Task { @MainActor [weak self] in
-            guard let self, let contentHost = self.contentHost else { return }
+        slideInTask?.cancel()
+        slideInWatchdogTask?.cancel()
+
+        // Safety watchdog: if macOS drops the slide-in animation (e.g. during
+        // IME/Space transitions), snap contentHost back to .zero so the panel
+        // can never remain an invisible key window.
+        slideInWatchdogTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(380))
+            guard !Task.isCancelled, let self, self.isVisible, !self.isHiding else { return }
+            if self.contentHost?.frame.origin != .zero {
+                self.contentHost?.frame.origin = .zero
+            }
+            self.panel?.hasShadow = true
+            self.panel?.invalidateShadow()
+        }
+
+        slideInTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self, self.isVisible, !self.isHiding,
+                  let contentHost = self.contentHost else { return }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.25
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -227,8 +289,14 @@ final class PanelController {
                 contentHost.animator().setFrameOrigin(.zero)
             }, completionHandler: {
                 Task { @MainActor [weak self] in
-                    self?.panel?.hasShadow = true
-                    self?.panel?.invalidateShadow()
+                    guard let self, self.isVisible, !self.isHiding else { return }
+                    self.slideInWatchdogTask?.cancel()
+                    self.slideInWatchdogTask = nil
+                    if self.contentHost?.frame.origin != .zero {
+                        self.contentHost?.frame.origin = .zero
+                    }
+                    self.panel?.hasShadow = true
+                    self.panel?.invalidateShadow()
                 }
             })
         }
@@ -279,6 +347,10 @@ final class PanelController {
         }
         guard isVisible, let panel else { return }
         isHiding = true
+        slideInTask?.cancel()
+        slideInTask = nil
+        slideInWatchdogTask?.cancel()
+        slideInWatchdogTask = nil
         if let completion { hideCompletions.append(completion) }
         // A menu opened from the panel keeps tracking after the panel leaves the
         // screen: the … menu stays up and Esc no longer reaches it, and a context
@@ -291,9 +363,10 @@ final class PanelController {
         #if APPSTORE
         ClipSync.shared.stopLivePolling()
         #endif
-        panel.makeFirstResponder(nil)
         onPanelWillHide?()
-        hideQuickLook()
+        hideQuickLook(restorePanelFocus: false)
+        endTextInputSession(in: panel)
+        panel.resignKey()
 
         let panelHeight = panel.frame.height
 
@@ -306,9 +379,10 @@ final class PanelController {
             guard let self, self.isHiding else { return }
             self.hideWatchdogTask?.cancel()
             self.hideWatchdogTask = nil
+            panel.resignKey()
             panel.orderOut(nil)
             panel.hasShadow = true
-            self.contentHost?.frame.origin.y = 0
+            self.contentHost?.frame.origin = .zero
             self.presentedScreen = nil
             self.isVisible = false
             self.finishHiding()
@@ -959,13 +1033,17 @@ final class PanelController {
         showQuickLook(item: item)
     }
 
-    private func hideQuickLook() {
+    private func hideQuickLook(restorePanelFocus: Bool = true) {
         appState?.editingClipID = nil
+        endTextInputSession(in: quickLookPanel)
+        quickLookPanel?.resignKey()
         quickLookPanel?.orderOut(nil)
         quickLookPanel = nil
         quickLookItem = nil
         quickLookZoom = nil
-        panel?.makeKey()
+        if restorePanelFocus, isVisible, !isHiding {
+            panel?.makeKey()
+        }
     }
 
     private func removeKeyMonitor() {

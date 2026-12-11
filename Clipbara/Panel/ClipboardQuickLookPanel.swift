@@ -10,7 +10,8 @@ final class ClipboardQuickLookPanel: NSPanel {
             defer: true
         )
 
-        level = .floating
+        // One level above ClipbaraPanel (.statusBar) while still below NSMenu (.popUpMenu).
+        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
         backgroundColor = .clear

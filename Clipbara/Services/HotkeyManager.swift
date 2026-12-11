@@ -34,6 +34,8 @@ final class HotkeyHealthMonitor {
     private var distributedObservers: [NSObjectProtocol] = []
     private var defaultObservers: [NSObjectProtocol] = []
     private var refreshTask: Task<Void, Never>?
+    private var isMenuTracking = false
+    private var pendingRebindAfterMenu = false
 
     func start() {
         guard workspaceObservers.isEmpty else { return }
@@ -77,11 +79,32 @@ final class HotkeyHealthMonitor {
                 }
             }
         )
+        defaultObservers.append(
+            nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isMenuTracking = true
+                }
+            }
+        )
+        defaultObservers.append(
+            nc.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isMenuTracking = false
+                    if self.pendingRebindAfterMenu {
+                        self.pendingRebindAfterMenu = false
+                        self.scheduleRebind(delayMilliseconds: 150)
+                    }
+                }
+            }
+        )
     }
 
     func stop() {
         refreshTask?.cancel()
         refreshTask = nil
+        isMenuTracking = false
+        pendingRebindAfterMenu = false
 
         let ws = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers { ws.removeObserver(observer) }
@@ -98,11 +121,21 @@ final class HotkeyHealthMonitor {
 
     /// Forces `KeyboardShortcuts` to unregister and cleanly re-register its
     /// Carbon `EventHotKeyRef`s for the active keyboard layout & session.
+    /// Defers rebinding while an NSMenu is tracking so it never races with
+    /// KeyboardShortcuts' menu-open hotkey mode.
     private func scheduleRebind(delayMilliseconds: Int) {
+        if isMenuTracking {
+            pendingRebindAfterMenu = true
+            return
+        }
         refreshTask?.cancel()
         refreshTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled, let self else { return }
+            if self.isMenuTracking {
+                self.pendingRebindAfterMenu = true
+                return
+            }
             let active = self.monitoredNames.filter { KeyboardShortcuts.getShortcut(for: $0) != nil }
             guard !active.isEmpty else { return }
             KeyboardShortcuts.disable(active)
