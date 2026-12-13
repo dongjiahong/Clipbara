@@ -89,7 +89,7 @@ final class PanelController {
     /// panel, self-healing any stuck/off-screen/hiding state first.
     func presentFromMenuBar(modelContainer: ModelContainer, appState: AppState) {
         if isHiding || isVisible {
-            forceResetHiddenState()
+            forceResetHiddenState(rebuildPanel: true)
         }
         showPanel(modelContainer: modelContainer, appState: appState)
     }
@@ -119,7 +119,7 @@ final class PanelController {
                 return true
             }()
             if !panelActuallyVisible {
-                forceResetHiddenState()
+                forceResetHiddenState(rebuildPanel: true)
                 showPanel(modelContainer: modelContainer, appState: appState)
             } else {
                 hidePanel()
@@ -144,7 +144,7 @@ final class PanelController {
         window.makeFirstResponder(nil)
     }
 
-    private func forceResetHiddenState() {
+    private func forceResetHiddenState(rebuildPanel: Bool = false) {
         hideWatchdogTask?.cancel()
         hideWatchdogTask = nil
         slideInTask?.cancel()
@@ -161,8 +161,16 @@ final class PanelController {
         endTextInputSession(in: panel)
         panel?.resignKey()
         panel?.orderOut(nil)
-        panel?.hasShadow = true
-        contentHost?.frame.origin = .zero
+        if rebuildPanel {
+            panel?.contentView = nil
+            panel?.close()
+            panel = nil
+            contentHost = nil
+            contentContainer = nil
+        } else {
+            panel?.hasShadow = true
+            contentHost?.frame.origin = .zero
+        }
         presentedScreen = nil
         isVisible = false
         isHiding = false
@@ -477,8 +485,10 @@ final class PanelController {
         ) { [weak self] event in
             Task { @MainActor in
                 guard let self, self.isVisible else { return }
-                if event.type == .leftMouseUp, self.appState?.draggedClipboardItemID != nil {
-                    self.appState?.finishClipboardDrag()
+                if event.type == .leftMouseUp {
+                    if self.appState?.draggedClipboardItemID != nil {
+                        self.appState?.finishClipboardDrag()
+                    }
                     return
                 }
                 if let panel = self.panel,
